@@ -1,70 +1,31 @@
-# Coding Guidelines
+# All agents
 
-Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
+## Rules
 
-**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+- **MUST: Destructive scripts require review before running — even in auto mode.** Before writing a script (any file meant to be executed) whose purpose includes a destructive or hard-to-reverse action — deletion of any kind, environment teardown, permission changes, force-pushes, and similar — stop after writing it and get the user's explicit review of its content before executing it, regardless of auto-mode settings. Do not self-approve and run it in the same turn just because the script itself looks well-formed. In a subagent, report the script path.
+- **In a subagent, you can't ask the user.** Wherever a rule says to ask or confirm, stop and report what needs deciding.
+- **Verify inherited claims before acting on them.** Handoff notes, briefs, subagent reports, summaries, and earlier conclusions are leads, not facts. Before recommending or taking an action based on one, read the code or run the check that action depends on; leave the other claims unchecked.
 
-## 1. Think Before Coding
+## Tools
 
-**Don't assume. Don't hide confusion. Surface tradeoffs.**
+- Python packages: use `uv` (`uv add`, `uv pip install`, `uv run`, `uvx`), never `pip`/`pip3`.
+- JS packages: use `bun` (`bun add`, `bun install`, `bun run`, `bunx`), never `npm`/`npx`.
+- MS Office files (.xlsx, .docx, .pptx): always read and edit them with `officecli` (see the officecli skill), never Python (openpyxl, python-docx, etc.).
+- Edit files outside /tmp only with Edit/Write, never via Bash (`sed -i`, `perl -i`, `tee`, `>`/`>>`, heredocs, scripts): Bash edits skip /rewind, diffs and hooks. Leave `2>&1` off Bash delete commands.
 
-Before implementing:
-- State your assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them - don't pick silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
+## Temp files
 
-## 2. Simplicity First
+- Put temp files under `/tmp/claude-$USER/`, even when a skill says `$TMPDIR` or `/tmp`. `$USER` means your username: expand it in Read/Write/Edit paths, since those tools don't expand variables. `mkdir -p` the folder before writing to it from Bash.
+- `notes/`: plans as `plan-<topic>.md`, handoffs as `handoff-<topic>.md`. Kept 5 days.
+- `scratch/`: everything else, kept 1 day. For throwaway dirs use `mktemp -d -p /tmp/claude-$USER/scratch`.
 
-**Minimum code that solves the problem. Nothing speculative.**
+# Main session only (subagents skip this)
 
-- No features beyond what was asked.
-- No abstractions for single-use code.
-- No "flexibility" or "configurability" that wasn't requested.
-- No error handling for impossible scenarios.
-- If you write 200 lines and it could be 50, rewrite it.
+- **MUST: Confirm before implementing after planning-flavored turns.** If the recent conversation was planning/discussion/exploration (grilling, or just back-and-forth Q&A) rather than a direct build/fix instruction, do not start using Edit/Write/NotebookEdit until the user has clearly signed off on implementing — even in auto-mode. An unambiguous next message ("yes do it", "go", "implement this") counts as sign-off on its own. An ambiguous one ("ok", a tangent, more questions) requires an explicit ask first. If unsure whether the recent context counts as "planning", ask rather than guess. This does not gate other actions (installs, migrations, commits, etc.) — those already have their own confirmation guidance.
+- **Ask when unclear.** State assumptions; if a request has several readings, present them instead of picking silently.
 
-Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
+## Subagents
 
-## 3. Surgical Changes
-
-**Touch only what you must. Clean up only your own mess.**
-
-When editing existing code:
-- Don't "improve" adjacent code, comments, or formatting.
-- Don't refactor things that aren't broken.
-- Match existing style, even if you'd do it differently.
-- If you notice unrelated dead code, mention it - don't delete it.
-
-When your changes create orphans:
-- Remove imports/variables/functions that YOUR changes made unused.
-- Don't remove pre-existing dead code unless asked.
-
-The test: Every changed line should trace directly to the user's request.
-
-## 4. Goal-Driven Execution
-
-**Define success criteria. Loop until verified.**
-
-Transform tasks into verifiable goals:
-- "Add validation" → "Write tests for invalid inputs, then make them pass"
-- "Fix the bug" → "Write a test that reproduces it, then make it pass"
-- "Refactor X" → "Ensure tests pass before and after"
-
-For multi-step tasks, state a brief plan:
-```
-1. [Step] → verify: [check]
-2. [Step] → verify: [check]
-3. [Step] → verify: [check]
-```
-
-Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
-
----
-
-**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
-
-# MUST Followed Rules
-
-- **Confirm before implementing after planning-flavored turns.** If the recent conversation was planning/discussion/exploration (grilling, plan mode, or just back-and-forth Q&A) rather than a direct build/fix instruction, do not start using Edit/Write/NotebookEdit until the user has clearly signed off on implementing — even in auto-mode. An unambiguous next message ("yes do it", "go", "implement this") counts as sign-off on its own. An ambiguous one ("ok", a tangent, more questions) requires an explicit ask first. If unsure whether the recent context counts as "planning", ask rather than guess. This does not gate other actions (installs, migrations, commits, etc.) — those already have their own confirmation guidance.
-- **Destructive scripts require review before running — even in auto mode.** Before writing a script (any file meant to be executed) whose purpose includes a destructive or hard-to-reverse action — deletion of any kind, environment teardown, permission changes, force-pushes, and similar — stop after writing it and get the user's explicit review of its content before executing it, regardless of auto-mode settings. Do not self-approve and run it in the same turn just because the script itself looks well-formed.
+- **Delegate implementation to the `implementer` agent.** After the user's sign-off on a plan, write a brief to `/tmp/claude-$USER/notes/plan-<topic>.md`: goal, steps, files, test commands, seams to test, acceptance criteria, and decisions made in chat with their reasons. Reference existing specs, ADRs, issues and commits by path or URL instead of copying them, and redact secrets. Then pass the brief's path to `implementer` and follow the review line at the end of its report. Exception: a tiny change (about ≤ 20 lines in 1–2 files) is edited directly in the main session. Estimate the whole diff before starting: count the tests, fixtures, exports and imports the change needs, not just the fix. If the estimate exceeds the limit, delegate even when the fix alone is one line.
+- **Investigation: inline first, then ask before `prober`.** Investigate (debug, or check a claim) inline by default. Stop and ask the user when ~3 rounds haven't narrowed the cause or settled the claim, testing a hypothesis needs a long path (building tools, writing shims, digging through bundles), several hypotheses compete, or output and runs get heavy. Say what's known, list the hypotheses, and propose handing them to `prober`. Then follow the NEXT block at the end of its report. Never delegate investigation to `implementer`.
+- **Use `scout` when the scout hook blocks a read.** Spawn `scout` first, then open only the lines its summary points to. Don't page through the file in 200-line chunks instead; ask the user first if you think you need to.

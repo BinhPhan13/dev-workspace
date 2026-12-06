@@ -34,6 +34,7 @@ _addpath PATH "$JAVA_HOME/bin"
 
 export NNN_BMS="h:$HOME;c:$HOME/.config;l:$HOME/.local"
 
+claude() { command claude --settings $HOME/.claude/settings.me.json "$@"; }
 glm(){
   GLM_API_KEY="$(ksp 'Personal/GLM Token')"
   ANTHROPIC_BASE_URL="https://api.z.ai/api/anthropic" \
