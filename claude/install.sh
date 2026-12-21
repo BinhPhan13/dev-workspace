@@ -29,6 +29,10 @@ inform 'CLAUDE.md' '@CLAUDE.me.md'
 
 link agents "$HOME/.claude/agents"
 link scripts "$HOME/.claude/scripts"
+for skill in "$repo"/skills/*/; do
+  skill=$(basename "$skill")
+  link "skills/$skill" "$HOME/.claude/skills/$skill"
+done
 
 link settings.json "$HOME/.claude/settings.me.json"
 inform '~/.bashrc' 'claude() { command claude --settings ~/.claude/settings.me.json "$@"; }'

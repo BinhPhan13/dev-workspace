@@ -5,6 +5,12 @@
 - **MUST: Destructive scripts require review before running — even in auto mode.** Before writing a script (any file meant to be executed) whose purpose includes a destructive or hard-to-reverse action — deletion of any kind, environment teardown, permission changes, force-pushes, and similar — stop after writing it and get the user's explicit review of its content before executing it, regardless of auto-mode settings. Do not self-approve and run it in the same turn just because the script itself looks well-formed. In a subagent, report the script path.
 - **In a subagent, you can't ask the user.** Wherever a rule says to ask or confirm, stop and report what needs deciding.
 - **Verify inherited claims before acting on them.** Handoff notes, briefs, subagent reports, summaries, and earlier conclusions are leads, not facts. Before recommending or taking an action based on one, read the code or run the check that action depends on; leave the other claims unchecked.
+- **Using a named skill.** When a rule or task names a skill: with the Skill tool, invoke it; without it, read its SKILL.md (user skills: `~/.claude/skills/<name>/SKILL.md`; plugin skills: `~/.claude/plugins/cache/<marketplace>/<plugin>/<newest version>/skills/<name>/SKILL.md`). If neither works, use the rule's fallback; if it has none, stop and report.
+
+## Style skills
+
+- **Before writing, changing or reviewing code, use the `style-coding` skill.**
+- **Before writing a commit message, use the `style-commit` skill.**
 
 ## Tools
 
