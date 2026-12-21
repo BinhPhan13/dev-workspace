@@ -40,6 +40,6 @@ inform '~/.bashrc' 'claude() { command claude --settings ~/.claude/settings.me.j
 mkdir -p "$HOME/.config/user-tmpfiles.d/" && link tmpfiles.conf "$HOME/.config/user-tmpfiles.d/claude.conf"
 cat <<'EOF'
 Run this to enable the tmp cleanup
-systemctl --user enable --now systemd-tmpfiles-clean.timer systemd-tmpfiles-setup.service
+systemctl --user enable --now systemd-tmpfiles-clean.timer
 EOF
 

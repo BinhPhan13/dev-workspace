@@ -5,7 +5,30 @@
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
     "PONYTAIL_DEFAULT_MODE": "full",
     "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
-    "CLAUDE_CODE_SUBAGENT_EFFORT": "medium"
+    "CLAUDE_CODE_SUBAGENT_EFFORT": "medium",
+    "TMPDIR": "/tmp/claude-binhpt/scratch"
+  },
+  "enabledPlugins": {
+    "mattpocock-skills@claude-plugins-official": true,
+    "ponytail@ponytail": true
+  },
+  "extraKnownMarketplaces": {
+    "ponytail": {
+      "source": {
+        "source": "github",
+        "repo": "DietrichGebert/ponytail",
+        "ref": "09c434ab73ca43761c5d8b0c5d341926c2fba710"
+      },
+      "autoUpdate": false
+    }
+  },
+  "pluginConfigs": {
+    "ponytail@ponytail": {
+      "options": {
+        "ledger": false,
+        "sendNames": false
+      }
+    }
   },
   "cleanupPeriodDays": 13,
   "includeCoAuthoredBy": false,
@@ -114,6 +137,18 @@
           {
             "type": "command",
             "command": "$HOME/.claude/scripts/notify.sh stop"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "^(startup|resume)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mkdir -p /tmp/claude-$USER/scratch /tmp/claude-$USER/notes",
+            "timeout": 5
           }
         ]
       }
