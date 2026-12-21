@@ -14,7 +14,6 @@
       "EnterPlanMode",
       "ExitPlanMode",
       "DesignSync",
-      "NotebookEdit",
       "SendMessage",
       "PushNotification",
       "RemoteTrigger",
