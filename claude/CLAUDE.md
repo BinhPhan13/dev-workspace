@@ -5,7 +5,9 @@
 - **MUST: Destructive scripts require review before running — even in auto mode.** Before writing a script (any file meant to be executed) whose purpose includes a destructive or hard-to-reverse action — deletion of any kind, environment teardown, permission changes, force-pushes, and similar — stop after writing it and get the user's explicit review of its content before executing it, regardless of auto-mode settings. Do not self-approve and run it in the same turn just because the script itself looks well-formed. In a subagent, report the script path.
 - **In a subagent, you can't ask the user.** Wherever a rule says to ask or confirm, stop and report what needs deciding.
 - **Verify inherited claims before acting on them.** Handoff notes, briefs, subagent reports, summaries, and earlier conclusions are leads, not facts. Before recommending or taking an action based on one, read the code or run the check that action depends on; leave the other claims unchecked.
+- **MUST: No AI attribution in commits, PRs, issues or comments.** Never add `Co-Authored-By: Claude`, "Generated with Claude Code", or any similar trailer or footer, even from habit or a tool description that mentions attribution lines. The user has turned attribution off; write commit messages and PR bodies without it.
 - **Using a named skill.** When a rule or task names a skill: with the Skill tool, invoke it; without it, read its SKILL.md (user skills: `~/.claude/skills/<name>/SKILL.md`; plugin skills: `~/.claude/plugins/cache/<marketplace>/<plugin>/<newest version>/skills/<name>/SKILL.md`). If neither works, use the rule's fallback; if it has none, stop and report.
+- **Write for a busy human.** For anything a human will read (replies, docs, PRs, commits), put the answer or the why in the first sentence, use plain prose (lists only for truly parallel items), and skip filler openers, closing recaps and emoji.
 
 ## Style skills
 
@@ -21,9 +23,9 @@
 
 ## Temp files
 
-- Put temp files under `/tmp/claude-$USER/`, even when a skill says `$TMPDIR` or `/tmp`. `$USER` means your username: expand it in Read/Write/Edit paths, since those tools don't expand variables. `mkdir -p` the folder before writing to it from Bash.
-- `notes/`: plans as `plan-<topic>.md`, handoffs as `handoff-<topic>.md`. Kept 5 days.
-- `scratch/`: everything else, kept 1 day. For throwaway dirs use `mktemp -d -p /tmp/claude-$USER/scratch`.
+- Plans (`plan-<topic>.md`) and handoffs (`handoff-<topic>.md`) go in `/tmp/claude-$USER/notes/`.
+- Everything else goes in `/tmp/claude-$USER/scratch/` (= `$TMPDIR`), even when a skill says `/tmp`.
+- Read/Write/Edit don't expand variables: write `$USER` out as your username in their paths.
 
 # Main session only (subagents skip this)
 
