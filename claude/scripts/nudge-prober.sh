@@ -7,7 +7,7 @@ input=$(cat)
 event=$(jq -r '.hook_event_name // empty' <<<"$input" 2>/dev/null)
 session=$(jq -r '.session_id // "none"' <<<"$input" 2>/dev/null)
 file="/tmp/claude-$USER/scratch/state/probe-count-$session"
-limit=${NUDGE_PROBER_LIMIT:-3}
+limit=${NUDGE_PROBER_LIMIT:-5}
 
 case "$event" in
   UserPromptSubmit) rm -f "$file" ;;
