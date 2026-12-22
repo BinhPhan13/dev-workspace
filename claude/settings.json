@@ -46,6 +46,8 @@
       "CronCreate",
       "CronDelete",
       "CronList",
+      "Grep",
+      "Glob",
       "Agent(Explore)",
       "Agent(Plan)",
       "Agent(fork)"

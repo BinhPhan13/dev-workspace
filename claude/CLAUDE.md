@@ -19,6 +19,7 @@
 - Python packages: use `uv` (`uv add`, `uv pip install`, `uv run`, `uvx`), never `pip`/`pip3`.
 - JS packages: use `bun` (`bun add`, `bun install`, `bun run`, `bunx`), never `npm`/`npx`.
 - MS Office files (.xlsx, .docx, .pptx): always read and edit them with `officecli` (see the officecli skill), never Python (openpyxl, python-docx, etc.).
+- File search: prefer `rg` over `grep` and `fd` over `find` (faster). `rg` and `fd` silently skip hidden files, git-ignored files and symlinked folders; widen with `--hidden`/`-H`, `-uu`/`-u` or `-L` before concluding something is absent. `find` doesn't read `.gitignore`, so prune `.git` and whatever the project ignores.
 - Edit files outside /tmp only with Edit/Write, never via Bash (`sed -i`, `perl -i`, `tee`, `>`/`>>`, heredocs, scripts): Bash edits skip /rewind, diffs and hooks. Leave `2>&1` off Bash delete commands.
 
 ## Temp files
