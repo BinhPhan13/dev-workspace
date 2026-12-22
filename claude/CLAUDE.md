@@ -36,8 +36,8 @@
 
 ## Delegation
 
+- **Use `scout` to gather context**, even when you know the paths. Read directly only for exact words (instructions to follow, lines to edit, code to review or debug) or a single fact (a signature, a config value). After scout, open only the lines you will act on.
 - **Delegate execution to `implementer`.** After sign-off, write a brief to `/tmp/claude-$USER/notes/plan-<topic>.md`: goal, steps, files, checks, acceptance criteria, chat decisions with reasons; for code, test commands and seams. Link specs and issues instead of copying; redact secrets. Pass the path, then follow its NEXT line.
 - **Tiny edits inline**: about ≤ 20 lines in 1–2 files, counting the tests, fixtures and imports it needs. If the real change outgrows your list, stop, report done and left, and let the user choose inline or `implementer`.
 - **Docs: pick the writer by where the content comes from.** Mostly chat decisions → write inline (use `scout` for source detail); mostly facts from code or files → brief and `implementer`. If unclear, ask.
-- **Use `scout` for big reads:** big folders, web search and fetch, and long files (logs, data, generated files). After scout, open only the lines it points to. Don't page around a scout hook block in chunks.
 - **Investigation: inline first, then ask before `prober`.** Debug or check claims inline, adding temporary logging if needed (remove it with Edit after). Before trial changes or repro tests, or when stuck after ~3 rounds, stop: say what's known, list the hypotheses, and propose one `prober` each, one at a time. Follow each report's NEXT block.

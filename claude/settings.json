@@ -81,7 +81,7 @@
         ]
       },
       {
-        "matcher": "Read|Glob|Grep|WebFetch|WebSearch|Bash",
+        "matcher": "Read|Bash|WebFetch|WebSearch|Edit|Write|NotebookEdit|Agent",
         "hooks": [
           {
             "type": "command",
@@ -130,6 +130,10 @@
           {
             "type": "command",
             "command": "$HOME/.claude/scripts/nudge-prober.sh"
+          },
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/guard-scout.sh"
           }
         ]
       }
