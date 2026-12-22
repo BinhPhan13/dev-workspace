@@ -49,6 +49,8 @@ RISKY = re.compile(
         r"os\.rename|os\.replace|shutil\.move|\.rename\(|renameSync",
     ))
 )
+# A backslash that is itself escaped does not continue the line.
+LINE_CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 PUNCTUATION = "();<>|&\n"
 HOW_INSTEAD = "Use Edit/Write to change a file; for anything else, ask the user to run it with `!`."
 TMP = os.path.realpath("/tmp")
@@ -61,8 +63,13 @@ def command_segments(command):
     lexer.whitespace_split = True
     lexer.commenters = ""  # shlex would start a comment mid-word and hide what follows
 
-    words, redirected = [], False
+    words, redirected, in_comment = [], False, False
     for token in lexer:
+        # shortcut: a quoted "#" also counts as a comment and `#note` does not; Gemini still sees the whole command
+        in_comment = token == "#" or (in_comment and "\n" not in token)
+        if in_comment:
+            continue
+
         if set(token) <= set(PUNCTUATION):
             if "(" not in token and set(token) & set("<>"):
                 if words and words[-1].isdigit():
@@ -145,10 +152,12 @@ def gemini_score(command, cwd):
 
 def block_reason(command, cwd):
     """Returns why the command is blocked, or None to stay silent."""
-    target = rm_target_outside_tmp(command, cwd)
+    joined_lines = LINE_CONTINUATION.sub(r"\1", command)
+    target = rm_target_outside_tmp(joined_lines, cwd)
     if target:
         return f"this would delete {target}, which is not below /tmp."
-    if not RISKY.search(command):
+    # The original counts too: a comment ending in a backslash does not continue, so joining can hide the next command.
+    if not (RISKY.search(command) or RISKY.search(joined_lines)):
         return None
 
     command = resolve_links_out_of_tmp(command)

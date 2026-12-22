@@ -103,6 +103,11 @@ run_case "unlink on a later line"     $'echo hi\nunlink src/a'          $P   den
 run_case "rm in a subshell"           '(rm -rf src)'                    $P   deny 0
 run_case "rm in process substitution" 'cat <(rm ~/x)'                   /tmp deny 0
 run_case "absolute rm despite cd"     'cd /tmp/x && rm ~/x'             /tmp deny 0
+run_case "rm target on a continued line" $'rm -f \\\n  ~/x'             /tmp deny 0 ': this would delete /home/fakeuser/x,'
+run_case "rm split by a continuation" $'r\\\nm ~/x'                     /tmp deny 0
+run_case "escaped backslash does not continue the line" $'echo \\\\\nrm ~/x' /tmp deny 0
+run_case "rm on the line after a comment" $'echo hi # note; more\nrm ~/x' /tmp deny 0
+run_case "rm target after mid-word #" 'rm /tmp/x/a#b ~/x'               /tmp deny 0
 export HOME="$work/home"
 
 # --- hard rm rule: left to Gemini ---
@@ -115,6 +120,8 @@ run_case "backtick target goes to Gemini"   'rm `cat /tmp/x/list`'          $P s
 run_case "relative after cd goes to Gemini" 'cd /tmp/x && rm -rf out'       $P silent 1
 run_case "relative after pushd"             'pushd /tmp/x; rm out'          $P silent 1
 run_case "unbalanced quote goes to Gemini"  "rm ~/x 'oops"                  $P silent 1
+run_case "comment is not an rm target"      'rm /tmp/x/a # clear; rm cache' $P silent 1
+run_case "continued line below /tmp"        $'rm -f \\\n/tmp/x/a'           $P silent 1
 
 # --- broad regex ---
 score 0.99
@@ -131,7 +138,7 @@ for cmd in 'mv a b' 'echo x | tee f' 'ls | xargs rm' 'find . -delete' 'git -C d 
   'python3 -c "p.write_text(s)"' 'python3 -c "p.write_bytes(s)"' 'node -e "fs.writeFileSync(f)"' 'python3 -c "f.write(s)"' \
   "python3 -c \"open('f','a')\"" 'python3 -c "os.rename(a,b)"' 'python3 -c "os.replace(a,b)"' 'python3 -c "shutil.move(a,b)"' \
   'python3 -c "p.rename(q)"' 'node -e "fs.renameSync(a,b)"' 'truncate -s 0 f' 'python3 -c "f.truncate()"' 'dd if=a of=b' \
-  $'rm\\\n f' 'node -e "fs.promises.rm(d)"' 'node -e "rmdirSync(d)"' 'python3 -c "os.rmdir(d)"' \
+  $'rm\\\n /tmp/x/f' $'m\\\nv a b' $'# note\\\nmv a b' 'node -e "fs.promises.rm(d)"' 'node -e "rmdirSync(d)"' 'python3 -c "os.rmdir(d)"' \
   "python3 -c \"json.dump(x, open(os.path.join(a, b), 'w'))\"" $'python3 -c "open(\n  f,\n  \'w+b\')"'; do
   run_case "match: $cmd" "$cmd" $P deny 1
 done
