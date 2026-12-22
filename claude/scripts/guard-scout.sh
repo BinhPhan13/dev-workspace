@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Main agent only: caps how much Read and Bash put in context before it edits or calls a scout (Haiku) subagent; web always goes to scout.
-# Soft limit: blocks one read and advises scout; its total restarts on a user prompt, a file edit, a scout call, and each time it blocks.
-# Hard limit: blocks until the user replies; its total restarts only on a user prompt or a file edit, so a long build isn't interrupted.
-# Exit 2 + stderr → Claude Code shows reason to model. Subagents (agent_id set) pass through.
+# Main agent only: caps how much Read and Bash put in context; web always goes to scout. Subagents (agent_id set) pass through.
+# One read over SOFT_LIMIT: blocked. Total over SOFT_LIMIT: allowed, with a reminder to use scout, unless the file is almost finished.
+# Total over HARD_LIMIT: blocked until the user replies.
+# Both totals restart on a user prompt or file edit; the soft one also on a scout call or a reminder.
 set -euo pipefail
 
 command -v jq &>/dev/null || exit 0
 
-SOFT_LIMIT=7000    # bytes, ~2k tokens; a scout call itself costs ~2 KB of prompt and reply, so a much lower limit saves little
-HARD_LIMIT=20000   # bytes; enough to review a mid-sized change without asking
-ADVICE="Pick what fits: (1) You need an answer, not the exact text: give scout the question and the path. This is the default, even for questions about code. (2) You need specific lines: find them with rg or grep and read only those. (3) You will edit, review, debug or follow this exact text: say which part and why in one line, then read that part yourself in sections under the limit. This notice may come back while you do; finish the part anyway. If it takes more than $((HARD_LIMIT / 1000)) KB in total, ask the user first."
+SCOUT_COST=6000    # bytes per scout call, prompt + reply (measured Dec 2026)
+SOFT_LIMIT=13000   # ~2x SCOUT_COST
+HARD_LIMIT=40000   # ~3x SOFT_LIMIT
 ASK_USER="Reading more is now the user's decision. End your turn with a short message to them: what you know so far, what is left to read and roughly how many KB, and whether you suggest reading it yourself or giving it to scout. The limit lifts when they reply."
 OUT_DIR=${GUARD_OUT_DIR:-/tmp/claude-$USER/scratch/bash-out}     # GUARD_* are for the test only
 STATE_DIR=${GUARD_STATE_DIR:-/tmp/claude-$USER/scratch/state}
@@ -25,32 +25,55 @@ load_totals() {
   { read -r SOFT_TOTAL HARD_TOTAL < "$1"; } 2>/dev/null || true
 }
 
-# count_read <bytes> <totals file>: adds a read to both totals if it fits; otherwise prints why not and returns 1
+# whole KB, rounded up, so a size just over a limit never prints as the limit itself
+kb() { echo "$(( ($1 + 999) / 1000 )) KB"; }
+
+# count_read <bytes> <totals file> <bytes of the file left after this read> [saved Bash output]
+# Fits: adds the read to both totals and prints the reminder if one is due. Otherwise prints why not and returns 1.
 count_read() {
   load_totals "$2"
-  local size=$1
+  local size=$1 left=$3 saved=${4:-}
   local new_soft=$((SOFT_TOTAL + size)) new_hard=$((HARD_TOTAL + size))
+  local advice="If you only need an answer, ask scout. If you need a few lines, find them with rg. If you need the exact text, use Read in sections of up to $(kb $SOFT_LIMIT)."
 
-  # a single read over the soft limit always gets the scout advice, even when it is also over the hard one
-  if (( size <= SOFT_LIMIT && new_hard > HARD_LIMIT )); then
-    echo "$size bytes would bring you to $new_hard since the user's last message (hard limit $HARD_LIMIT). $ASK_USER"
+  # checked first: a read over both limits gets this text
+  if (( size > SOFT_LIMIT )); then
+    if [[ -n "$saved" ]]; then
+      echo "The command ran, don't rerun it: its $(kb "$size") output is over the $(kb $SOFT_LIMIT) limit for one read, so it was saved to $saved. $advice"
+    else
+      echo "Nothing was read: this is $(kb "$size"), over the $(kb $SOFT_LIMIT) limit for one read. $advice"
+    fi
     return 1
   fi
-  if (( new_soft > SOFT_LIMIT )); then
-    echo "$size bytes would bring you to $new_soft since your last edit or scout call (limit $SOFT_LIMIT). $ADVICE"
-    save_totals "$2" 0 "$HARD_TOTAL"
+
+  if (( new_hard > HARD_LIMIT )); then
+    local opening="Nothing was read:"
+    [[ -z "$saved" ]] || opening="The command ran, don't rerun it: its output was saved to $saved."
+    echo "$opening $(kb "$size") more would bring you to $(kb "$new_hard") since the user's last message, over the $(kb $HARD_LIMIT) limit. $ASK_USER"
     return 1
+  fi
+
+  # little of the file left: let Claude finish it, the next read gets the reminder
+  if (( new_soft > SOFT_LIMIT && (left == 0 || left > SCOUT_COST) )); then
+    local rest=""
+    (( left == 0 )) || rest=", and $(kb "$left") of this file is left"
+    echo "You have read $(kb "$new_soft") yourself$rest. For what comes next: if you need the exact text or are almost done reading, keep going. If you only need an answer, ask scout."
+    new_soft=0
   fi
   save_totals "$2" "$new_soft" "$new_hard"
 }
 
-# --show <output file> <totals file>: called by the rewritten Bash command (see the Bash case) once it has run; prints its output if it fits both limits
+# --show <output file> <totals file>: called by the rewritten Bash command (see the Bash case) once it has run; prints its output if it fits
 if [[ "${1:-}" == --show ]]; then
-  if REASON=$(count_read "$(wc -c < "$2")" "$3"); then
+  if REASON=$(count_read "$(wc -c < "$2")" "$3" 0 "$2"); then
     cat "$2"
+    if [[ -n "$REASON" ]]; then
+      [[ -z "$(tail -c 1 "$2")" ]] || echo   # the reminder starts on its own line
+      echo "$REASON"
+    fi
     rm -f "$2"
   else
-    echo "[READ LIMIT: the command ran, don't rerun it; its output is saved at $2. $REASON]"
+    echo "$REASON"
   fi
   exit 0
 fi
@@ -92,6 +115,14 @@ section_bytes() {
   fi
 }
 
+# bytes after the last line a Read call asks for: $1 = file, $2 = offset, $3 = limit (both may be empty)
+bytes_after_section() {
+  local first=${2:-1}
+  [[ -n "$3" ]] || { echo 0; return; }
+  (( first > 0 )) || first=1
+  tail -n "+$((first + $3))" "$1" | wc -c
+}
+
 # ---------- events ----------
 
 if [[ "$(field .hook_event_name)" == UserPromptSubmit ]]; then
@@ -113,21 +144,22 @@ case "$(field .tool_name)" in
     [[ -f "$FILE" ]] || exit 0
     is_binary "$FILE" && exit 0
 
-    SECTION=$(section_bytes "$FILE" "$(field .tool_input.offset)" "$(field .tool_input.limit)")
-    REASON=$(count_read "$SECTION" "$TOTALS_FILE") && exit 0
-    echo "READ LIMIT: nothing was read. $REASON" >&2
-    exit 2
+    OFFSET=$(field .tool_input.offset)
+    LIMIT=$(field .tool_input.limit)
+    SECTION=$(section_bytes "$FILE" "$OFFSET" "$LIMIT")
+    LEFT=$(bytes_after_section "$FILE" "$OFFSET" "$LIMIT")
+    if ! REASON=$(count_read "$SECTION" "$TOTALS_FILE" "$LEFT"); then
+      echo "$REASON" >&2
+      exit 2
+    fi
+    # no permissionDecision: that would bypass the user's permission prompts
+    [[ -z "$REASON" ]] || jq -nc --arg m "$REASON" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $m}}'
     ;;
   Bash)
-    # Cap the real output instead of guessing from the command text: rewrite the command (PreToolUse updatedInput) so its
-    # output goes to a file, printed only when it fits the running total. No permissionDecision is set, so the user's permission prompts are untouched.
-    # Background commands are left alone: Claude Code already writes their output to a file, and reading it is capped by Read/Bash.
-    # shortcut: in auto mode a reviewed command (curl, git push…) is rejected once because the hook changed it; the model resends it
-    # shortcut: permission allow rules like Bash(git status:*) won't match the wrapped text; the user has none, add a bypass if they do
-    # The size check also runs from an EXIT trap, so a command that calls `exit` still shows its output.
-    # shortcut: a command that sets its own EXIT trap and then calls `exit` prints nothing, its output stays in the file; fix if it shows up
-    # shortcut: if /tmp fills up mid-command, output is cut off silently; ignore unless it happens
-    # shortcut: the output dir is cleaned only for printed outputs (big ones stay); the user clears it
+    # The output size is only known after running, so the command is rewritten to save its output to a file, printed only if it fits.
+    # No permissionDecision is set, so the user's permission prompts still apply. Background commands already write to a file.
+    # shortcut: auto mode rejects a changed command (curl, git push…) once, then the model resends it; allow rules like Bash(git status:*) won't match, add a bypass if the user gets any
+    # The EXIT trap shows output even when the command calls `exit`. shortcut: a command with its own EXIT trap that calls `exit` prints nothing; its output stays in the file
     CMD=$(field .tool_input.command)
     [[ -n "$CMD" ]] || exit 0
     [[ "$(field .tool_input.run_in_background)" == true ]] && exit 0
@@ -154,7 +186,7 @@ _guard_show"
     cat >&2 <<'EOF'
 SCOUT REQUIRED: web content size is unknown before fetching.
 Spawn Agent(subagent_type="scout"), one per question, independent ones in ONE message so they run in parallel. Prompt each with:
-  "QUESTION: <what you need>. SCOPE: <url / query>."
+  "QUESTION: <what you need>. FOR: <what the answer is for>. SCOPE: <url / query>. LENGTH: <e.g. under 200 words>."
 EOF
     exit 2
     ;;

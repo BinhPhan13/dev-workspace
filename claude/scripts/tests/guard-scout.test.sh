@@ -12,7 +12,7 @@ export GUARD_STATE_DIR=$FX/state   # keeps the real session totals out of the te
 cd "$FX" || exit 1
 seq -f "line %g" 1 5000 > big.txt
 printf 'one\ntwo\nthree\nfour\nfive\n' > small.txt
-seq -f "medium line %g xxxxxxxxxxxxxxxxxxxx" 1 250 > m1.txt   # ~8.7KB each: fine alone, > 7000 alone (unused)
+seq -f "medium line %g xxxxxxxxxxxxxxxxxxxx" 1 250 > m1.txt   # ~8.7KB each (unused)
 cp m1.txt m2.txt
 mkdir 'sp ace' sub smalldir nbdir repo state
 cp big.txt 'sp ace/big.txt'; cp big.txt sub/big.txt; cp small.txt sub/small.txt
@@ -29,7 +29,7 @@ printf 'import sys\nprint(sys.argv)\n' > script.py
 ) >/dev/null 2>&1
 
 # ---------- helpers ----------
-# t <expected-exit> <json>: run the hook; exit 2 must also carry the READ LIMIT or SCOUT REQUIRED message
+# t <expected-exit> <json>: run the hook; exit 2 must also carry the "Nothing was read" or SCOUT REQUIRED message
 t() {
   local want=$1 json=$2 got err label t0 ms
   label=$(printf '%s' "$json" | jq -c . 2>/dev/null || printf '%s' "$json"); label=${label//$FX/FX}
@@ -37,7 +37,7 @@ t() {
   err=$(cd / && printf '%s' "$json" | HOME=$FX bash "$HOOK" 2>&1 >/dev/null); got=$?
   ms=$(( ($(date +%s%N) - t0) / 1000000 ))
   (( ms > 1000 )) && { SLOW=$((SLOW + 1)); echo "SLOW ${ms}ms $label"; }
-  if (( got == want )) && { (( want != 2 )) || [[ "$err" == "SCOUT REQUIRED:"* || "$err" == "READ LIMIT:"* ]]; }; then
+  if (( got == want )) && { (( want != 2 )) || [[ "$err" == "SCOUT REQUIRED:"* || "$err" == "Nothing was read:"* ]]; }; then
     PASS=$((PASS + 1)); echo "PASS exit=$got $label"
   else
     FAIL=$((FAIL + 1)); echo "FAIL want=$want got=$got $label"
@@ -83,9 +83,15 @@ w() {
 }
 ck() { if [[ "$2" == "$3" ]]; then PASS=$((PASS + 1)); echo "PASS $1"; else FAIL=$((FAIL + 1)); echo "FAIL $1: got [$2] want [$3]"; fi; }
 nfiles() { ls -A "$W_DIR" | wc -l | tr -d ' '; }
-eval "$(grep -E '^(HARD_LIMIT|ADVICE|ASK_USER)=' "$HOOK")"
-note() { printf "[READ LIMIT: the command ran, don't rerun it; its output is saved at %s. %s bytes would bring you to %s since your last edit or scout call (limit 7000). %s]" "$2" "$1" "$3" "$ADVICE"; }
-hard_note() { printf "[READ LIMIT: the command ran, don't rerun it; its output is saved at %s. %s bytes would bring you to %s since the user's last message (hard limit 20000). %s]" "$2" "$1" "$3" "$ASK_USER"; }
+eval "$(grep -E '^(SCOUT_COST|SOFT_LIMIT|HARD_LIMIT|ASK_USER)=' "$HOOK")"
+ADVICE="If you only need an answer, ask scout. If you need a few lines, find them with rg. If you need the exact text, use Read in sections of up to 13 KB."
+# note <KB> <saved path>: a Bash output over the single-read limit
+note() { printf "The command ran, don't rerun it: its %s KB output is over the 13 KB limit for one read, so it was saved to %s. %s" "$1" "$2" "$ADVICE"; }
+# hard_note <KB more> <KB total> <saved path>
+hard_note() { printf "The command ran, don't rerun it: its output was saved to %s. %s KB more would bring you to %s KB since the user's last message, over the 40 KB limit. %s" "$3" "$1" "$2" "$ASK_USER"; }
+# reminder <KB read> [KB of the file left]
+reminder() { printf "You have read %s KB yourself%s. For what comes next: if you need the exact text or are almost done reading, keep going. If you only need an answer, ask scout." "$1" "${2:+, and $2 KB of this file is left}"; }
+ck "constants" "$SCOUT_COST $SOFT_LIMIT $HARD_LIMIT" "6000 13000 40000"
 set_total() { echo "$1 ${2:-0}" > "$GUARD_STATE_DIR/read-bytes-none"; }   # <soft total> [hard total]
 total() { cut -d' ' -f1 "$GUARD_STATE_DIR/read-bytes-none"; }
 totals() { cat "$GUARD_STATE_DIR/read-bytes-none"; }                       # "<soft total> <hard total>"
@@ -99,29 +105,76 @@ ck "small: exit 0" "$W_RC" 0
 ck "no permissionDecision" "$(jq -r '.hookSpecificOutput | has("permissionDecision")' <<< "$W_JSON")" false
 ck "hookEventName" "$(jq -r '.hookSpecificOutput.hookEventName' <<< "$W_JSON")" PreToolUse
 
-set_total 0
+set_total 0 100
 w 'seq 1 5000'
 f=$(ls "$W_DIR"/*)
-ck "big: only the note, with the byte count" "$W_OUT" "$(note 23893 "$f" 23893)"
+ck "big: only the note, with the size" "$W_OUT" "$(note 24 "$f")"
 ck "big: file kept, full output" "$(cat "$f")" "$(seq 1 5000)"
+ck "big: totals unchanged" "$(totals)" "0 100"
 
-set_total 6000
-w "head -c 1000 /dev/zero | tr '\\0' x"
-ck "exactly at the limit: printed" "${#W_OUT}" 1000
-ck "exactly at the limit: total" "$(total)" 7000
-set_total 6000
-w "head -c 1001 /dev/zero | tr '\\0' x"
+set_total 0
+w "head -c 13000 /dev/zero | tr '\\0' x"
+ck "exactly at the single-read limit: printed, no reminder" "${#W_OUT}" 13000
+ck "exactly at the single-read limit: total" "$(total)" 13000
+set_total 500 500
+w "head -c 13001 /dev/zero | tr '\\0' x"
 f=$(ls "$W_DIR"/*)
-ck "over the limit: note" "$W_OUT" "$(note 1001 "$f" 7001)"
-ck "over the limit: file kept" "$(wc -c < "$f" | tr -d ' ')" 1001
-ck "over the limit: total restarts" "$(total)" 0
+ck "over the single-read limit: note, rounded up" "$W_OUT" "$(note 14 "$f")"
+ck "over the single-read limit: file kept" "$(wc -c < "$f" | tr -d ' ')" 13001
+ck "over the single-read limit: totals unchanged" "$(totals)" "500 500"
+
+# ---------- reminder ----------
+for n in 100 600; do seq -f "%099g" 1 $n > "lines$n.txt"; done   # 100 bytes per line: 10000 and 60000 bytes
+# r <file> [extra tool_input json]: a Read call; sets R_OUT (hook stdout), R_RC and R_CTX (the attached reminder)
+r() {
+  R_OUT=$(jq -nc --arg f "$FX/$1" --argjson e "${2:-{\}}" '{tool_name:"Read",tool_input:({file_path:$f} + $e)}' | bash "$HOOK" 2>/dev/null); R_RC=$?
+  R_CTX=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<< "$R_OUT")
+}
+
+set_total 9000 1000; r lines600.txt '{"limit":40}'
+ck "total at the soft limit: no output" "$R_RC|$R_OUT" "0|"
+set_total 10000 1000; r lines600.txt '{"limit":40}'
+ck "total over: allowed" "$R_RC" 0
+ck "total over: reminder with the part left" "$R_CTX" "$(reminder 14 56)"
+ck "total over: soft restarts, hard kept" "$(totals)" "0 5000"
+ck "total over: no permissionDecision" "$(jq -r '.hookSpecificOutput | has("permissionDecision")' <<< "$R_OUT")" false
+ck "total over: hookEventName" "$(jq -r '.hookSpecificOutput.hookEventName' <<< "$R_OUT")" PreToolUse
+
+set_total 10000; r lines100.txt '{"limit":40}'
+ck "6000 bytes left: no reminder" "$R_RC|$R_OUT" "0|"
+ck "6000 bytes left: soft total kept" "$(totals)" "14000 4000"
+r lines100.txt '{"offset":41,"limit":60}'
+ck "next read gets it" "$R_CTX" "$(reminder 20)"
+ck "next read: totals" "$(totals)" "0 10000"
+set_total 10000; r lines100.txt '{"limit":39}'
+ck "6100 bytes left: reminder" "$R_CTX" "$(reminder 14 7)"
+set_total 10000; r lines100.txt '{"offset":0,"limit":39}'
+ck "offset 0 is line 1" "$R_CTX" "$(reminder 14 7)"
+set_total 10000; r lines100.txt '{"offset":2,"limit":39}'
+ck "offset counts towards the part left" "$R_OUT" ""
+set_total 10000; r lines100.txt '{"offset":61}'
+ck "no limit finishes the file" "$R_CTX" "$(reminder 14)"
+set_total 10000; r lines100.txt '{"offset":61,"limit":500}'
+ck "limit past the end finishes the file" "$R_CTX" "$(reminder 14)"
+
+set_total 12500 100; w "head -c 1000 /dev/zero | tr '\\0' x"
+ck "Bash: output, then the reminder on its own line" "$W_OUT" "$(printf 'x%.0s' {1..1000})"$'\n'"$(reminder 14)"
+ck "Bash: totals" "$(totals)" "0 1100"
+ck "Bash: file deleted" "$(nfiles)" 0
+set_total 13000; w 'echo hi; false'
+ck "Bash: no blank line before the reminder" "$W_OUT" $'hi\n'"$(reminder 14)"
+ck "Bash: exit code kept with the reminder" "$W_RC" 1
+
+# ---------- single read over the limit ----------
+set_total 500 700; r lines600.txt
+ck "Read over the limit: blocked, totals unchanged" "$R_RC|$R_OUT|$(totals)" "2||500 700"
+err=$(jq -nc --arg f "$FX/lines600.txt" '{tool_name:"Read",tool_input:{file_path:$f,limit:250}}' | bash "$HOOK" 2>&1)
+ck "Read over the limit: message" "$err" "Nothing was read: this is 25 KB, over the 13 KB limit for one read. $ADVICE"
 
 # ---------- running total across Read, Bash, edits, scout and prompts ----------
 SMALL="{\"file_path\":\"$FX/small.txt\"}"   # 24 bytes
-set_total 6976; x 0 Read "$SMALL"; ck "Read adds its bytes" "$(total)" 7000
-x 2 Read "$SMALL"; ck "blocked Read restarts the total" "$(total)" 0
-x 0 Read "$SMALL"; ck "the same Read then passes" "$(total)" 24
-w 'cat small.txt'; ck "Bash adds to the same total" "$(total)" 48
+set_total 12976; x 0 Read "$SMALL"; ck "Read adds its bytes" "$(total)" 13000
+set_total 100; x 0 Read "$SMALL"; w 'cat small.txt'; ck "Bash adds to the same total" "$(total)" 148
 for tool in Edit Write NotebookEdit; do set_total 500; x 0 "$tool" '{}'; ck "$tool restarts the total" "$(total)" 0; done
 set_total 500; x 0 Agent '{"subagent_type":"scout"}'; ck "scout restarts the total" "$(total)" 0
 set_total 500; x 0 Agent '{"subagent_type":"prober"}'; ck "another agent does not" "$(total)" 500
@@ -130,17 +183,22 @@ set_total 500; t 0 "$(jq -nc --arg f "$FX/small.txt" '{tool_name:"Read",agent_id
 t 0 "$(jq -nc --arg f "$FX/small.txt" '{tool_name:"Read",session_id:"other",tool_input:{file_path:$f}}')"; ck "each session has its own total" "$(total)" 500
 
 # ---------- hard limit ----------
-set_total 0 19976; x 0 Read "$SMALL"; ck "hard: exactly at the limit passes" "$(totals)" "24 20000"
-x 2 Read "$SMALL"; x 2 Read "$SMALL"; ck "hard: retrying stays blocked, totals unchanged" "$(totals)" "24 20000"
-err=$(jq -nc --argjson i "$SMALL" '{tool_name:"Read",tool_input:$i}' | bash "$HOOK" 2>&1)
-ck "hard: message asks the user" "$err" "READ LIMIT: nothing was read. 24 bytes would bring you to 20024 since the user's last message (hard limit 20000). $ASK_USER"
-w 'cat small.txt'; ck "hard: Bash output withheld" "$W_OUT" "$(hard_note 24 "$(ls "$W_DIR"/*)" 20024)"
+set_total 0 0
+ctx=""
+for i in {1..10}; do r lines600.txt '{"limit":40}'; [[ -z "$R_CTX" ]] || ctx+="$i "; done
+ck "hard: two reminders come before it" "$ctx$(totals)" "4 8 8000 40000"
+err=$(jq -nc --arg f "$FX/lines600.txt" '{tool_name:"Read",tool_input:{file_path:$f,limit:40}}' | bash "$HOOK" 2>&1); rc=$?
+ck "hard: the 11th 4 KB read is blocked" "$rc|$err" "2|Nothing was read: 4 KB more would bring you to 44 KB since the user's last message, over the 40 KB limit. $ASK_USER"
+w "head -c 4000 /dev/zero | tr '\\0' x"; ck "hard: Bash output withheld" "$W_OUT" "$(hard_note 4 44 "$(ls "$W_DIR"/*)")"
+ck "hard: totals unchanged" "$(totals)" "8000 40000"
+
+set_total 0 39976; x 0 Read "$SMALL"; ck "hard: exactly at the limit passes" "$(totals)" "24 40000"
+x 2 Read "$SMALL"; x 2 Read "$SMALL"; ck "hard: retrying stays blocked, totals unchanged" "$(totals)" "24 40000"
 w 'true'; ck "hard: a command without output is unaffected" "$W_OUT" ""
-x 0 Agent '{"subagent_type":"scout"}'; ck "hard: scout restarts only the soft total" "$(totals)" "0 20000"
+x 0 Agent '{"subagent_type":"scout"}'; ck "hard: scout restarts only the soft total" "$(totals)" "0 40000"
 x 0 Edit '{}'; ck "hard: an edit restarts it" "$(totals)" "0 0"
-set_total 24 20000; t 0 '{"hook_event_name":"UserPromptSubmit","prompt":"ok"}'; ck "hard: a user message restarts it" "$(totals)" "0 0"
-set_total 6990 15000; x 2 Read "$SMALL"; ck "a soft block keeps the hard total" "$(totals)" "0 15000"
-w 'seq 1 5000'; ck "one read over both limits gets the scout advice" "$W_OUT" "$(note 23893 "$(ls "$W_DIR"/*)" 23893)"
+set_total 24 40000; t 0 '{"hook_event_name":"UserPromptSubmit","prompt":"ok"}'; ck "hard: a user message restarts it" "$(totals)" "0 0"
+set_total 12990 39000; w 'seq 1 5000'; ck "one read over both limits gets the single-read text" "$W_OUT" "$(note 24 "$(ls "$W_DIR"/*)")"
 
 for c in 'false' 'ls /nope' 'seq 1 5000; false' 'seq 1 5000; ls /nope'; do
   w "$c"; ck "exit code kept: $c" "$W_RC" "$(direct_rc "$c")"
@@ -148,7 +206,7 @@ done
 
 set_total 0
 w 'echo hi; exit 3'; ck "exit in the command: output shown once" "$W_OUT" hi; ck "exit in the command: exit code kept" "$W_RC" 3
-w 'seq 1 5000; exit 3'; ck "exit in the command, big: only the note" "$W_OUT" "$(note 23893 "$(ls "$W_DIR"/*)" 23896)"
+w 'seq 1 5000; exit 3'; ck "exit in the command, big: only the note" "$W_OUT" "$(note 24 "$(ls "$W_DIR"/*)")"
 w 'trap "echo bye" EXIT; echo hi'; ck "the command's own EXIT trap still runs" "$W_OUT" $'hi\nbye'
 
 w 'cd sub' '{}' $'\npwd'
