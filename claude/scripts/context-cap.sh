@@ -6,7 +6,8 @@
 #
 #   UserPromptSubmit, >=SOFT: show the user a warning (Claude doesn't see it).
 #   UserPromptSubmit, >=HARD: block the prompt unless it is /handoff or starts
-#     with "nocap:"; both set a per-session flag.
+#     with "nocap:"; both set a per-session flag. Reports from subagents and
+#     background commands also arrive as prompts: they pass, flag unchanged.
 #   PostToolUse, >=HARD: stop Claude, unless the flag is set
 #     (reply "nocap: finish the current edit" to let it continue).
 #
@@ -41,6 +42,7 @@ case "$event" in
     if (( pct >= HARD )); then
       case "$prompt" in
         /handoff* | nocap:*) mkdir -p "${flag%/*}" && touch "$flag" ;;
+        "<agent-message"* | "<task-notification"*) ;;   # sent by Claude Code, not the user: a block would lose the report
         *) jq -n --arg r "$msg" '{decision: "block", reason: $r}' ;;
       esac
     elif (( pct >= SOFT )); then
