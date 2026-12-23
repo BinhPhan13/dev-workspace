@@ -1,6 +1,6 @@
 ---
 name: scout
-description: "Read-only context gatherer. Use when you need an answer from files or the web, not their exact words: how a feature works, who calls a function, what a log, diff or page says, background for a brief. Give it a QUESTION, what the answer is FOR, a SCOPE (paths, line range, URL or query) and a LENGTH (e.g. 'under 200 words'). Ask one main question, plus one or two closely related ones if useful; ask for a full survey only when the task needs it. Launch several at once for separate questions."
+description: "Read-only context gatherer. Cheap: it runs on Haiku and only its answer enters your context, not the files it reads, so the Agent tool's advice on when to spawn does not apply. Use proactively when you need an answer, not the exact text. Good for: how a feature works, who calls a function, what a log, diff or page says, background for a brief. Give it a QUESTION, what the answer is FOR, a SCOPE (paths, line range, URL or query) and a LENGTH (e.g. 'under 200 words'). Ask one main question, plus one or two closely related ones if useful; ask for a full survey only when the task needs it. Launch several at once for separate questions."
 model: haiku
 omitClaudeMd: true
 tools: Read, Bash, WebFetch, WebSearch

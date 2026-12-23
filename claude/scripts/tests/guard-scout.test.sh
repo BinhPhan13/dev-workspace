@@ -84,13 +84,13 @@ w() {
 ck() { if [[ "$2" == "$3" ]]; then PASS=$((PASS + 1)); echo "PASS $1"; else FAIL=$((FAIL + 1)); echo "FAIL $1: got [$2] want [$3]"; fi; }
 nfiles() { ls -A "$W_DIR" | wc -l | tr -d ' '; }
 eval "$(grep -E '^(SCOUT_COST|SOFT_LIMIT|HARD_LIMIT|ASK_USER)=' "$HOOK")"
-ADVICE="If you only need an answer, ask scout. If you need a few lines, find them with rg. If you need the exact text, use Read in sections of up to 13 KB."
+ADVICE="If you need an answer, send scout now; don't split the read. If you need the text itself to edit, review or quote, get exactly those lines with rg or Read."
 # note <KB> <saved path>: a Bash output over the single-read limit
 note() { printf "The command ran, don't rerun it: its %s KB output is over the 13 KB limit for one read, so it was saved to %s. %s" "$1" "$2" "$ADVICE"; }
 # hard_note <KB more> <KB total> <saved path>
 hard_note() { printf "The command ran, don't rerun it: its output was saved to %s. %s KB more would bring you to %s KB since the user's last message, over the 40 KB limit. %s" "$3" "$1" "$2" "$ASK_USER"; }
 # reminder <KB read> [KB of the file left]
-reminder() { printf "You have read %s KB yourself%s. For what comes next: if you need the exact text or are almost done reading, keep going. If you only need an answer, ask scout." "$1" "${2:+, and $2 KB of this file is left}"; }
+reminder() { printf "You have read %s KB yourself%s. If you only need an answer from what comes next, send scout. If you will work on the exact lines, keep reading." "$1" "${2:+, and $2 KB of this file is left}"; }
 ck "constants" "$SCOUT_COST $SOFT_LIMIT $HARD_LIMIT" "6000 13000 40000"
 set_total() { echo "$1 ${2:-0}" > "$GUARD_STATE_DIR/read-bytes-none"; }   # <soft total> [hard total]
 total() { cut -d' ' -f1 "$GUARD_STATE_DIR/read-bytes-none"; }

@@ -37,7 +37,7 @@ count_read() {
   load_totals "$2"
   local size=$1 left=$3 saved=${4:-}
   local new_soft=$((SOFT_TOTAL + size)) new_hard=$((HARD_TOTAL + size))
-  local advice="If you only need an answer, ask scout. If you need a few lines, find them with rg. If you need the exact text, use Read in sections of up to $(kb $SOFT_LIMIT)."
+  local advice="If you need an answer, send scout now; don't split the read. If you need the text itself to edit, review or quote, get exactly those lines with rg or Read."
 
   # checked first: a read over both limits gets this text
   if (( size > SOFT_LIMIT )); then
@@ -60,7 +60,7 @@ count_read() {
   if (( new_soft > SOFT_LIMIT && (left == 0 || left > SCOUT_COST) )); then
     local rest=""
     (( left == 0 )) || rest=", and $(kb "$left") of this file is left"
-    echo "You have read $(kb "$new_soft") yourself$rest. For what comes next: if you need the exact text or are almost done reading, keep going. If you only need an answer, ask scout."
+    echo "You have read $(kb "$new_soft") yourself$rest. If you only need an answer from what comes next, send scout. If you will work on the exact lines, keep reading."
     new_soft=0
   fi
   save_totals "$2" "$new_soft" "$new_hard"

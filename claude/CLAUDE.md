@@ -36,7 +36,8 @@
 
 ## Delegation
 
-- **Use `scout` to gather context**, even when you know the paths. Read directly only for exact words (instructions to follow, lines to edit, code to review or debug) or a single fact (a signature, a config value). After scout, open only the lines you will act on.
+- **Use `scout` when you need the answer, not the text.** Before opening the first file, ask: will I work on these exact lines next? If not, send `scout`, even if you know the paths or will edit that code later: its reply cites the lines to open then.
+- **Tiny lookups inline**: about 1–2 small reads. If the answer needs more, send `scout` for the rest, with what you know so far.
 - **Delegate execution to `implementer`.** After sign-off, write a brief to `/tmp/claude-$USER/notes/plan-<topic>.md`: goal, steps, files, checks, acceptance criteria, chat decisions with reasons; for code, test commands and seams. Link specs and issues instead of copying; redact secrets. Pass the path, then follow its NEXT line.
 - **Tiny edits inline**: about ≤ 20 lines in 1–2 files, counting the tests, fixtures and imports it needs. If the real change outgrows your list, stop, report done and left, and let the user choose inline or `implementer`.
 - **Docs: pick the writer by where the content comes from.** Mostly chat decisions → write inline (use `scout` for source detail); mostly facts from code or files → brief and `implementer`. If unclear, ask.
