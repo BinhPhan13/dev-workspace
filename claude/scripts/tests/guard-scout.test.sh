@@ -200,6 +200,25 @@ x 0 Edit '{}'; ck "hard: an edit restarts it" "$(totals)" "0 0"
 set_total 24 40000; t 0 '{"hook_event_name":"UserPromptSubmit","prompt":"ok"}'; ck "hard: a user message restarts it" "$(totals)" "0 0"
 set_total 12990 39000; w 'seq 1 5000'; ck "one read over both limits gets the single-read text" "$W_OUT" "$(note 24 "$(ls "$W_DIR"/*)")"
 
+# ---------- rread: ----------
+prompt() { t 0 "$(jq -nc --arg p "$1" '{hook_event_name:"UserPromptSubmit",prompt:$p}')"; }
+AGENT_REPORT=$'<agent-message from="a1">\nhi\n</agent-message>'
+COMMAND_REPORT=$'<task-notification>\nhi\n</task-notification>'
+
+set_total 24 40000; prompt "$AGENT_REPORT"; prompt "$COMMAND_REPORT"; ck "reports restart nothing" "$(totals)" "24 40000"
+x 2 Read "$SMALL"
+
+prompt 'rread: finish it'; ck "rread: restarts the totals" "$(totals)" "0 0"
+x 0 Read "{\"file_path\":\"$FX/big.txt\"}"
+w 'seq 1 5000'; ck "rread: big Bash output printed, no reminder" "$W_OUT" "$(seq 1 5000)"
+ck "rread: reads are not counted" "$(totals)" "0 0"
+x 2 WebFetch '{"url":"https://example.com","prompt":"p"}'
+prompt "$AGENT_REPORT"; prompt "$COMMAND_REPORT"; x 0 Edit '{}'; x 0 Read "{\"file_path\":\"$FX/big.txt\"}"   # still on
+t 2 "$(jq -nc --arg f "$FX/big.txt" '{tool_name:"Read",session_id:"other",tool_input:{file_path:$f}}')"      # this session only
+
+prompt 'now fix it'; x 2 Read "{\"file_path\":\"$FX/big.txt\"}"
+prompt 'please rread: it'; x 2 Read "{\"file_path\":\"$FX/big.txt\"}"   # only as a prefix
+
 for c in 'false' 'ls /nope' 'seq 1 5000; false' 'seq 1 5000; ls /nope'; do
   w "$c"; ck "exit code kept: $c" "$W_RC" "$(direct_rc "$c")"
 done
